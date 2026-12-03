@@ -48,6 +48,11 @@ unit uFluentORM.Executor.UniDAC;
   ('MySQL', 'SQL Server', 'PostgreSQL', 'InterBase', 'SQLite'...) ou pode ser
   informado no construtor.
 
+  Pool de conexoes (servidores multithread, ex.: Horse):
+    use uFluentORM.ConnectionPool.UniDAC (TUniDACPooledConnectionFactory) e
+    crie um executor por requisicao com TUniDACSQLExecutor.CreateFromFactory.
+    O executor e dono da conexao e a devolve ao pool do UniDAC ao ser liberado.
+
   Observacao: esta unit NAO faz parte do build.bat porque depende do UniDAC. }
 
 interface
@@ -62,6 +67,16 @@ uses
   uFluentORM.Executor;
 
 type
+  /// <summary>
+  /// Fabrica de conexoes UniDAC (ex.: TUniDACPooledConnectionFactory, em
+  /// uFluentORM.ConnectionPool.UniDAC). Cada chamada devolve uma conexao
+  /// aberta que passa a pertencer a quem chamou.
+  /// </summary>
+  IUniDACConnectionFactory = interface
+    ['{5D2B978D-6C13-45DC-9789-6C4A42228E61}']
+    function CreateConnection: TUniConnection;
+  end;
+
   TUniDACSQLExecutor = class(TInterfacedObject, ISQLExecutor, ISQLDriverInfo,
     ISQLDialectInfo, ISQLTransactionalExecutor, ISQLIdentityExecutor, ISQLQueryExecutor)
   private
@@ -87,6 +102,12 @@ type
     /// </summary>
     constructor CreateConnected(const AProviderName, AServer: string; APort: Integer;
       const ADatabase, AUser, APassword: string);
+    /// <summary>
+    /// Obtem a conexao da fabrica (normalmente com pool) e assume a posse:
+    /// ao liberar o executor, a conexao e fechada e volta ao pool.
+    /// Uso tipico: um executor por requisicao/thread.
+    /// </summary>
+    constructor CreateFromFactory(const AConnectionFactory: IUniDACConnectionFactory);
     destructor Destroy; override;
 
     function Execute(const ASQL: string; const AParams: TSQLParams): Integer;
@@ -159,6 +180,19 @@ begin
   end;
 end;
 
+constructor TUniDACSQLExecutor.CreateFromFactory(
+  const AConnectionFactory: IUniDACConnectionFactory);
+begin
+  inherited Create;
+  if not Assigned(AConnectionFactory) then
+    raise Exception.Create('IUniDACConnectionFactory cannot be nil.');
+  FDialectForced := False;
+  FConnection := AConnectionFactory.CreateConnection;
+  if FConnection = nil then
+    raise Exception.Create('IUniDACConnectionFactory.CreateConnection returned nil.');
+  FOwnsConnection := True;
+end;
+
 destructor TUniDACSQLExecutor.Destroy;
 begin
   if FOwnsConnection and Assigned(FConnection) then
@@ -189,7 +223,8 @@ end;
 procedure TUniDACSQLExecutor.PrepareQuery(AQuery: TUniQuery; const ASQL: string;
   const AParams: TSQLParams);
 var
-  I: Integer;
+  I, J: Integer;
+  Name: string;
   P: TDAParam;
   V: Variant;
 begin
@@ -198,21 +233,27 @@ begin
   AQuery.SQL.Text := ASQL;
   for I := 0 to High(AParams) do
   begin
-    P := AQuery.ParamByName(NormalizeParamName(AParams[I].Name));
+    Name := NormalizeParamName(AParams[I].Name);
     V := AParams[I].Value;
     if VarIsEmpty(V) then
       V := Null;
-
-    if AParams[I].DataType <> ftUnknown then
-      P.DataType := AParams[I].DataType
-    else if VarIsNull(V) then
-      // NULL sem tipo: evita "Unknown data type" no prepare.
-      P.DataType := ftWideString;
-
-    if VarIsNull(V) then
-      P.Clear
-    else
-      P.Value := V;
+    // O mesmo nome pode aparecer varias vezes no SQL (ex.: ":cpf" em dois
+    // comandos do mesmo lote); preenche todas as ocorrencias, nao so a primeira.
+    for J := 0 to AQuery.Params.Count - 1 do
+    begin
+      P := AQuery.Params[J];
+      if not SameText(P.Name, Name) then
+        Continue;
+      if AParams[I].DataType <> ftUnknown then
+        P.DataType := AParams[I].DataType
+      else if VarIsNull(V) then
+        // NULL sem tipo: evita "Unknown data type" no prepare.
+        P.DataType := ftWideString;
+      if VarIsNull(V) then
+        P.Clear
+      else
+        P.Value := V;
+    end;
   end;
 end;
 

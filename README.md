@@ -85,6 +85,7 @@ O foco da biblioteca e:
 - `uFluentORM.Executor.ADO.pas`: executor ADO (`TADOSQLExecutor`), para SQL Server em edicoes do Delphi sem o driver FireDAC MSSQL.
 - `uFluentORM.Executor.UniDAC.pas`: executor Devart UniDAC (`TUniDACSQLExecutor`). Requer o UniDAC instalado; por isso nao entra no `build.bat`.
 - `uFluentORM.ConnectionPool.FireDAC.pas`: factory de conexoes com pool do FireDAC.
+- `uFluentORM.ConnectionPool.UniDAC.pas`: factory de conexoes com pool do UniDAC (`TUniDACPooledConnectionFactory`), usada com `TUniDACSQLExecutor.CreateFromFactory`. Requer o UniDAC; nao entra no `build.bat`.
 - `uFluentORM.Repository.pas`: CRUD minimo com `TRepository<T>`.
 - `Samples/`: exemplos de uso (VCL em `Sample01`/`Sample02`; console multi-banco em `Sample03_MultiBanco`).
 - `Tests/`: testes de console sem dependencia de servidor.
