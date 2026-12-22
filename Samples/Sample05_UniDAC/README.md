@@ -156,3 +156,65 @@ forma B), `--keep` (nao apaga os registros), `--pause`.
 
 > O executor e este exemplo foram escritos sem o UniDAC instalado e ainda nao
 > foram compilados. Ao instalar o UniDAC, compile e rode este exemplo primeiro.
+
+## Pool de conexoes (servidores multithread)
+
+Em servidores como o Horse, cada requisicao roda numa thread propria. Nao
+compartilhe um executor (nem uma `TUniConnection`) entre threads: crie a
+fabrica uma vez e um executor por requisicao.
+
+```pascal
+uses
+  Uni, SQLServerUniProvider,
+  uFluentORM.Executor, uFluentORM.Executor.UniDAC,
+  uFluentORM.ConnectionPool.UniDAC, uFluentORM.Repository;
+
+var
+  Factory: IUniDACConnectionFactory;   // global, criada ao iniciar o servidor
+
+procedure CriarFabrica;
+var
+  Params: TStringList;
+  Pool: TUniDACPoolOptions;
+begin
+  Params := TStringList.Create;
+  try
+    Params.Values['ProviderName'] := 'SQL Server';
+    Params.Values['Server'] := 'localhost';
+    Params.Values['Database'] := 'MinhaBase';
+    Params.Values['SQL Server.Authentication'] := 'auWindows';  // ou Username/Password
+    Pool := TUniDACPoolOptions.Default;   // Pooled, Min 0, Max 50, Validate
+    Pool.MaxPoolSize := 100;
+    Factory := TUniDACPooledConnectionFactory.Create(Params, Pool);
+  finally
+    Params.Free;
+  end;
+end;
+
+// dentro da requisicao
+var
+  Exec: ISQLExecutor;
+  Repo: TRepository<TUsuarioDTO>;
+begin
+  Exec := TUniDACSQLExecutor.CreateFromFactory(Factory); // conexao do pool
+  Repo := TRepository<TUsuarioDTO>.Create(Exec);
+  try
+    TSQLTransaction.ExecuteInTransaction(Exec,
+      procedure
+      begin
+        Repo.Insert(Usuario);
+      end);
+  finally
+    Repo.Free;
+  end;
+end; // Exec liberado -> conexao volta ao pool
+```
+
+- O pool e o nativo do UniDAC: conexoes com a mesma configuracao compartilham o pool.
+- Opcoes especificas do provider vao em `Params` no formato `"<Provider>.<Opcao>"`
+  (ex.: `SQL Server.Provider=prMSOLEDB`, `MySQL.Direct=True`).
+- SQL Server com provider OLE DB (padrao): chame `CoInitializeEx` na thread da
+  requisicao antes de abrir a conexao, ou use `SQL Server.Provider=prDirect`.
+- O executor UniDAC preenche todas as ocorrencias de um parametro repetido no SQL
+  (ex.: `:cpf` usado em dois comandos do mesmo lote).
+
